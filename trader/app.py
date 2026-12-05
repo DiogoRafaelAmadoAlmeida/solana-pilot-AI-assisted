@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from .engine import TradingEngine
 from .integrations import Discovery, Jupiter, SolanaData
+from .ollama import validate_ollama_url
 from .security import WalletState, decrypt_keypair, encrypt_keypair, parse_wallet_secret
 from .store import Store
 
@@ -31,7 +32,7 @@ http = httpx.AsyncClient(
 chain = SolanaData(http, os.getenv("SOLANA_RPC_URL", ""))
 discovery = Discovery(http, chain)
 jupiter = Jupiter(http, os.getenv("JUPITER_API_KEY", ""))
-engine = TradingEngine(store, chain, discovery, jupiter, wallet)
+engine = TradingEngine(store, chain, discovery, jupiter, wallet, http)
 wallet_balance_cache: dict[str, Any] = {"at": 0.0, "lamports": None, "error": None, "address": None}
 
 
@@ -68,6 +69,10 @@ class StrategyPresetRequest(BaseModel):
 
 
 class ConfigRequest(BaseModel):
+    ollama_enabled: bool | None = None
+    ollama_base_url: str | None = Field(default=None, min_length=10, max_length=300)
+    ollama_model: str | None = Field(default=None, max_length=120)
+    ollama_min_confidence: float | None = Field(default=None, ge=0.5, le=0.95)
     live_trade_size_usd: float | None = Field(default=None, ge=1.0, le=2000.0)
     paper_trade_size_usd: float | None = Field(default=None, ge=0.25, le=15.0)
     max_positions: int | None = Field(default=None, ge=1, le=12)
@@ -193,9 +198,33 @@ async def get_config():
     return engine.public_config()
 
 
+@app.get("/api/ollama/status")
+async def ollama_status():
+    config = store.settings()
+    try:
+        base_url = validate_ollama_url(str(config.get("ollama_base_url") or ""))
+        response = await http.get(f"{base_url}/api/tags", timeout=httpx.Timeout(4.0, connect=2.0))
+        response.raise_for_status()
+        models = [str(row.get("name", "")) for row in response.json().get("models", []) if row.get("name")]
+        configured = str(config.get("ollama_model") or "").strip()
+        found = any(name == configured or name.split(":", 1)[0] == configured.split(":", 1)[0]
+                    for name in models) if configured else False
+        return {"ok": True, "models": models, "configured_model": configured,
+                "configured_model_available": found}
+    except Exception as exc:
+        return {"ok": False, "models": [], "error": f"Ollama is unreachable or returned an invalid response ({type(exc).__name__})."}
+
+
 @app.post("/api/config")
 async def update_config(body: ConfigRequest):
     updates = body.model_dump(exclude_none=True)
+    if "ollama_base_url" in updates:
+        try:
+            updates["ollama_base_url"] = validate_ollama_url(updates["ollama_base_url"])
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    if "ollama_model" in updates:
+        updates["ollama_model"] = updates["ollama_model"].strip()
     if updates:
         current = store.settings()
         candidate = {**current, **updates}

@@ -68,6 +68,18 @@ Seed phrase import supports Phantom's common `m/44'/501'/account'/0'` path and t
 
 ## Configuration
 
+### Local Ollama decisions
+
+Ollama is optional and disabled by default. To enable it, install Ollama, start its local service, download a model that fits your computer (for example `ollama pull qwen3:8b`), then open **Tune strategy** and set the local URL and exact model tag. Use **Check Ollama connection** to confirm the service and model list.
+
+```bash
+ollama serve
+```
+
+When enabled, Ollama sees only compact market candles/metrics and position performance. The existing deterministic entry requirements must pass first; Ollama can then approve or skip an entry. It can suggest an early exit, while configured take-profit, stop-loss, and max-hold rules always take priority. If the local model is unavailable or returns invalid data, the engine skips new automatic entries and continues enforcing existing hard exits. Ollama requests are restricted to loopback addresses and never include wallet secrets, API keys, or signing data.
+
+Ollama decisions are heuristic model output, not evidence of profitability. Begin in Paper mode and review outcomes before enabling this feature for Live trading.
+
 The browser can adjust position size, number of open positions, entry liquidity and volume thresholds, take profit, stop loss, holding time, and the daily realized-loss cap. Advanced runtime settings:
 
 | Variable | Default | Purpose |

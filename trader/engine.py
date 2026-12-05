@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from .integrations import SOL_MINT, Discovery, ExecutionUncertain, Jupiter, SolanaData
+from .ollama import OllamaAdvisor
 from .security import WalletState
 from .store import Store
 from .strategy import (
@@ -23,12 +24,14 @@ LAMPORTS = 1_000_000_000
 
 class TradingEngine:
     def __init__(self, store: Store, data: SolanaData, discovery: Discovery,
-                 jupiter: Jupiter, wallet: WalletState) -> None:
+                 jupiter: Jupiter, wallet: WalletState, http: Any | None = None) -> None:
         self.store = store
         self.data = data
         self.discovery = discovery
         self.jupiter = jupiter
         self.wallet = wallet
+        self.ollama = OllamaAdvisor(http) if http is not None else None
+        self._last_exit_advice_at = 0.0
         self.active = False
         self.last_scan_at = 0.0
         self.sol_price_usd = 0.0
@@ -229,6 +232,26 @@ class TradingEngine:
                 if mode != "live" or not token.get("authority_check_unavailable"):
                     ranked.append(token)
         ranked.sort(key=lambda token: token["signal"]["score"], reverse=True)
+        if config.get("ollama_enabled") and ranked:
+            try:
+                if self.ollama is None:
+                    raise RuntimeError("Ollama client is unavailable.")
+                advice = await self.ollama.decide(
+                    config, "entry", [
+                        {"id": str(index), "market": self._market_context(token, token["signal"])}
+                        for index, token in enumerate(ranked)
+                    ],
+                )
+                ranked = [token for index, token in enumerate(ranked)
+                          if advice[str(index)]["action"] == "buy"
+                          and advice[str(index)]["confidence"] >= float(config.get("ollama_min_confidence", 0.65))]
+                if ranked:
+                    self.store.event("info", f"Ollama approved {len(ranked)} qualified entry candidate(s).")
+                else:
+                    self.store.event("info", "Ollama skipped all qualified entry candidates.")
+            except Exception as exc:
+                self.store.event("warning", f"Ollama entry filter unavailable; no automatic entry this scan: {exc}")
+                return
         for token in ranked[:max(0, position_limit - len(positions))]:
             try:
                 if mode == "paper":
@@ -256,6 +279,7 @@ class TradingEngine:
             if time.time() - self._last_candle_warning_at >= 300:
                 self.store.event("warning", "Candle history capture failed; trading continues without it.")
                 self._last_candle_warning_at = time.time()
+        early_exit_candidates: list[tuple[dict[str, Any], float]] = []
         for position in positions:
             if position.get("last_candle_features"):
                 self.store.save_position(position)
@@ -281,6 +305,35 @@ class TradingEngine:
                     await self.sell(position["mint"], reason=reason)
                 except Exception as exc:
                     self.store.event("warning", f"Exit for {position['symbol']} is waiting: {exc}")
+            elif (config.get("ollama_enabled") and position["mode"] == config.get("mode")
+                  and time.time() - self._last_exit_advice_at >= 60):
+                early_exit_candidates.append((position, price))
+        if early_exit_candidates and self.ollama:
+            self._last_exit_advice_at = time.time()
+            try:
+                items = []
+                for index, (position, price) in enumerate(early_exit_candidates):
+                    entry = float(position.get("entry_price_usd") or 0)
+                    market = next((row for row in self.markets if row.get("mint") == position["mint"]), {})
+                    items.append({
+                        "id": str(index), "market": self._market_context(market) if market else {},
+                        "position": {"symbol": str(position.get("symbol") or "")[:24],
+                                     "return_pct": (price / entry - 1) * 100 if entry else 0,
+                                     "held_minutes": max(0, (time.time() - float(position.get("opened_at") or time.time())) / 60),
+                                     "take_profit_pct": float(config["take_profit_pct"]),
+                                     "stop_loss_pct": float(config["stop_loss_pct"]),
+                                     "max_hold_minutes": int(config["max_hold_minutes"])},
+                    })
+                advice = await self.ollama.decide(config, "exit", items)
+                for index, (position, _price) in enumerate(early_exit_candidates):
+                    decision = advice[str(index)]
+                    if decision["action"] == "sell" and decision["confidence"] >= float(config.get("ollama_min_confidence", 0.65)):
+                        try:
+                            await self.sell(position["mint"], reason="Ollama momentum exit")
+                        except Exception as exc:
+                            self.store.event("warning", f"Ollama early exit for {position['symbol']} is waiting: {exc}")
+            except Exception as exc:
+                self.store.event("warning", f"Ollama early-exit advice unavailable; hard risk exits remain active: {exc}")
 
     async def buy(self, mint: str, *, size_usd: float | None = None,
                   automatic: bool = False) -> dict[str, Any]:

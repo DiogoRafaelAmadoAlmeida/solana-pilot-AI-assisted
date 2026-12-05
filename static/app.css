@@ -377,3 +377,4 @@ select.field { appearance: auto; }
   .activity-row { grid-template-columns: 23px minmax(80px,1fr) auto; }
   .activity-row .activity-time { display: none; }
 }
+.ollama-settings{border-top:1px solid var(--line);margin-top:20px;padding-top:18px}.ollama-toggle{display:flex;align-items:center;gap:10px;font-weight:600}.ollama-toggle input{accent-color:var(--accent);width:17px;height:17px}.ollama-settings .modal-copy{margin:8px 0 14px}.ollama-settings>.button{margin-top:12px}

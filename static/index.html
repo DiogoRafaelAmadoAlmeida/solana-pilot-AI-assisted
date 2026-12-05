@@ -230,6 +230,16 @@
       <label><span>Minimum liquidity <small>USD in the pool</small></span><input class="field" id="cfg-liquidity" type="number" min="500" max="10000000" step="500"></label>
       <label><span>Minimum 5m volume <small>USD traded</small></span><input class="field" id="cfg-volume" type="number" min="100" max="10000000" step="100"></label>
     </div>
+    <section class="ollama-settings">
+      <label class="ollama-toggle"><input id="cfg-ollama-enabled" type="checkbox"><span>Use local Ollama for buy/sell decisions</span></label>
+      <p class="modal-copy">Ollama can filter qualified entries and suggest early exits. Existing entry checks and take-profit, stop-loss, and max-hold exits remain enforced. If Ollama is unavailable, new automatic entries are skipped.</p>
+      <div class="settings-form-grid">
+        <label><span>Local Ollama URL</span><input class="field" id="cfg-ollama-url" type="url" maxlength="300" placeholder="http://127.0.0.1:11434"></label>
+        <label><span>Model tag <small>Must already be installed in Ollama</small></span><input class="field" id="cfg-ollama-model" maxlength="120" placeholder="e.g. qwen3:8b"></label>
+        <label><span>Minimum confidence <small>For model buy/sell decisions</small></span><input class="field" id="cfg-ollama-confidence" type="number" min="0.5" max="0.95" step="0.05"></label>
+      </div>
+      <button class="button button-outline" type="button" id="ollama-check">Check Ollama connection</button>
+    </section>
     <div class="settings-modal-foot"><span>Daily loss cap uses realized P&amp;L and pauses new entries.</span><button class="button button-primary" id="settings-save">Save strategy</button></div>
   </dialog>
 

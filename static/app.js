@@ -483,6 +483,10 @@ function openSettings() {
   updateLiveEquivalents();
   $('#cfg-liquidity').value = config.min_liquidity_usd ?? 1500;
   $('#cfg-volume').value = config.min_volume_5m_usd ?? 250;
+  $('#cfg-ollama-enabled').checked = Boolean(config.ollama_enabled);
+  $('#cfg-ollama-url').value = config.ollama_base_url ?? 'http://127.0.0.1:11434';
+  $('#cfg-ollama-model').value = config.ollama_model ?? '';
+  $('#cfg-ollama-confidence').value = config.ollama_min_confidence ?? 0.65;
   $('#settings-modal').showModal();
 }
 
@@ -513,12 +517,27 @@ async function saveSettings() {
     max_daily_loss_usd: Number($('#cfg-paper-loss').value),
     min_liquidity_usd: Number($('#cfg-liquidity').value),
     min_volume_5m_usd: Number($('#cfg-volume').value),
+    ollama_enabled: $('#cfg-ollama-enabled').checked,
+    ollama_base_url: $('#cfg-ollama-url').value.trim(),
+    ollama_model: $('#cfg-ollama-model').value.trim(),
+    ollama_min_confidence: Number($('#cfg-ollama-confidence').value),
   };
   try {
     await api('/api/config', { method: 'POST', body: JSON.stringify(body) });
     $('#settings-modal').close();
     notify('Strategy guardrails saved.');
     await refresh();
+  } catch (error) { notify(error.message, 'error'); }
+}
+
+async function checkOllama() {
+  try {
+    const result = await api('/api/ollama/status');
+    const message = !result.ok ? result.error
+      : result.configured_model && !result.configured_model_available
+        ? `Connected, but model ${result.configured_model} is not installed. Available: ${result.models.join(', ') || 'none'}.`
+        : `Ollama connected; ${result.models.length} model(s) available.`;
+    notify(message, result.ok && (!result.configured_model || result.configured_model_available) ? '' : 'error');
   } catch (error) { notify(error.message, 'error'); }
 }
 
@@ -558,6 +577,7 @@ $('#market-search').addEventListener('input', event => { marketFilter = event.ta
 $('#settings-open').addEventListener('click', openSettings);
 $('#settings-edit').addEventListener('click', openSettings);
 $('#settings-save').addEventListener('click', saveSettings);
+$('#ollama-check').addEventListener('click', checkOllama);
 $('#paper-reset').addEventListener('click', resetPaperBalance);
 $('#cfg-live-size').addEventListener('input', updateLiveEquivalents);
 $('#cfg-live-loss').addEventListener('input', updateLiveEquivalents);
