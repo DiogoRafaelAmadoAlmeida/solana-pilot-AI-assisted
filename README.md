@@ -38,7 +38,7 @@ The service does not open a browser. Visit <http://127.0.0.1:8787> yourself. If 
 - DEX Screener's free API supplies recent token profiles, boosts, pair activity, liquidity, and prices.
 - The default Solana RPC is the public mainnet endpoint. For better availability, set `SOLANA_RPC_URL` to an RPC endpoint you trust.
 - Jupiter Swap API V2 supplies routes and lands signed swaps. Keyless requests work at a low rate. A free Jupiter developer key raises the request limit; set `JUPITER_API_KEY` before starting or enter it in the dashboard. A key entered in the dashboard stays in process memory and clears when the app restarts.
-- No paid AI service or model is used.
+- Integrates optional local LLM inference through Ollama, enabling AI-assisted trading decisions without requiring paid cloud AI services.
 
 ## Strategy behavior
 
